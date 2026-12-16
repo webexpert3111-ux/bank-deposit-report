@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- The app's Client ID from the Dev Dashboard -->
+<meta name="shopify-api-key" content="6c1e8bec220a0e3650bcbebb33a77689">
+<script>
+  // App Bridge loads only inside Shopify Admin. Opened outside, the app runs in Demo Mode.
+  if (window.top !== window || /[?&](host|shop)=/.test(location.search)) {
+    document.write('<script src="https://cdn.shopify.com/shopifycloud/app-bridge.js"><\/script>');
+  }
+</script>
+<title>Bank Deposit Report</title>
+<style>
+/* One job: show which orders and customers are inside each Shopify bank payout, and whether they add up. */
+:root{color-scheme:light;--bg:#f1f1f1;--card:#fff;--ink:#303030;--mut:#616161;--line:#e8e8e8;--soft:#f7f7f7;--blue:#005bd3;--green:#047b5d;--greenbg:#e3f6ee;--red:#c70a24;--redbg:#fee9e8;--amber:#8a6100;--amberbg:#fff1c2}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Inter","Segoe UI",Roboto,sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:20px clamp(12px,2.4vw,28px) 48px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+h1{font-size:20px;margin:0;font-weight:700}.sub{color:var(--mut);font-size:12.5px;margin-top:2px}
+.acts{display:flex;gap:8px;align-items:center;position:relative;flex-wrap:wrap}
+button,input{font:inherit;color:inherit}
+button{min-height:34px;padding:0 12px;border-radius:8px;border:1px solid #d0d0d0;background:var(--card);cursor:pointer;font-weight:550;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+button:hover{background:var(--soft)}button:focus-visible,input:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+button.ic{padding:0 9px}button.pri{background:#303030;border-color:#303030;color:#fff}button.pri:hover{background:#1a1a1a}
+button.ghost{border-color:transparent;background:none;min-height:28px;padding:0 6px;color:var(--mut)}button.ghost:hover{background:var(--soft);color:var(--ink)}
+button.demo-on{background:var(--amberbg);border-color:#e6c25a;color:var(--amber)}
+svg{width:16px;height:16px;flex:none}
+.pop{position:absolute;right:0;top:40px;z-index:5;background:#fff;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.18);padding:8px;width:230px}
+.pop[hidden]{display:none}.pop button{width:100%;border:0;justify-content:flex-start;min-height:32px;font-weight:500}.pop button.on{background:var(--soft);font-weight:650}
+.pop .cu{border-top:1px solid var(--line);margin-top:6px;padding:8px 4px 2px;display:grid;gap:6px;font-size:12px;color:var(--mut)}
+.pop input{width:100%;min-height:32px;border:1px solid #d0d0d0;border-radius:8px;padding:0 8px}.pop .cu button{justify-content:center}
+.banner{border-radius:10px;padding:9px 13px;margin-bottom:12px;font-size:13px;background:#eaf4ff;color:#00408f}.banner.err{background:var(--redbg);color:var(--red)}.banner.demo{background:var(--amberbg);color:var(--amber);border:1px solid #f0d27a}
+.banner b{font-weight:700}
+.card{background:var(--card);border-radius:12px;box-shadow:0 1px 0 rgba(0,0,0,.06),0 0 0 1px rgba(0,0,0,.04);overflow:hidden}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px;border-bottom:1px solid var(--line)}
+.search{display:flex;align-items:center;gap:6px;border:1px solid #d0d0d0;border-radius:8px;padding:0 10px;min-height:34px;flex:1;max-width:360px;color:var(--mut)}
+.search input{border:0;outline:0;flex:1;min-height:32px;background:none;color:var(--ink)}
+.dl{display:flex;gap:6px;align-items:center;color:var(--mut);font-size:13px;flex-wrap:wrap}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th,td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-size:12px;font-weight:600;color:var(--mut);background:#fafafa}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.ck{width:36px;padding-right:0}.ck input{width:16px;height:16px;cursor:pointer;vertical-align:middle}
+tr.p{cursor:pointer}tr.p:hover>td{background:#fafafa}
+tr.p.r-match>td:first-child{box-shadow:inset 4px 0 0 var(--green)}tr.p.r-mismatch>td:first-child{box-shadow:inset 4px 0 0 var(--red)}tr.p.r-mismatch>td{background:#fff7f6}
+.cs{color:var(--mut);max-width:220px;overflow:hidden;text-overflow:ellipsis}
+.badge{font-size:12px;font-weight:650;display:inline-flex;align-items:center;gap:5px;border-radius:99px;padding:2px 9px}
+.badge.match{background:var(--greenbg);color:var(--green)}.badge.mismatch{background:var(--redbg);color:var(--red)}.badge.unv,.badge.part{background:#eeeeee;color:#4a4a4a}
+.badge.bank{background:#eaf4ff;color:#00408f}
+.small{font-size:12px;color:var(--mut)}
+.ok{color:var(--green)}.bad{color:var(--red)}.neg{color:var(--red)}
+.chev{display:inline-block;width:14px;color:var(--mut);transition:transform .15s}.open .chev{transform:rotate(90deg)}
+tr.det>td{padding:0 14px 18px 22px;background:#fff;white-space:normal;max-width:0}
+.tw{overflow-x:auto}
+.blend{border:1px solid var(--line);border-radius:10px;overflow:auto;margin-top:2px}
+.blend th{background:var(--soft)}.blend td,.blend th{padding:7px 9px}
+.blend tr.adj td{font-style:italic;color:#4a4a4a;background:#fcfcfc}
+.obar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0 6px;font-size:13px;color:var(--mut)}.obar b{color:var(--ink)}
+.blend .ck{width:30px}.blend button.ghost{min-height:24px;font-size:12px}
+.recon{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,420px);gap:16px;margin-top:12px;align-items:start}
+.recon .note{font-size:12.5px;color:var(--mut)}
+.sum{border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.sum div{display:flex;justify-content:space-between;gap:12px;padding:6px 12px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums;font-size:13px}
+.sum div:last-child{border-bottom:0}.sum span:first-child{color:var(--mut)}
+.sum .calc{font-weight:700;background:#f4f8fd}.sum .calc span:first-child{color:var(--ink)}
+.sum .act{font-weight:700}.sum .act span:first-child{color:var(--ink)}
+.sum .st-match{background:var(--greenbg)}.sum .st-mismatch{background:var(--redbg)}.sum .st-unv,.sum .st-part{background:#f3f3f3}
+.empty{padding:44px 20px;text-align:center;color:var(--mut)}.empty b{color:var(--ink)}
+.foot{color:var(--mut);font-size:12.5px;padding:10px 14px}
+.loading{padding:70px 20px;text-align:center;color:var(--mut)}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#303030;color:#fff;padding:9px 15px;border-radius:10px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}.toast.on{opacity:1}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--green);display:inline-block;margin-right:6px;vertical-align:middle}.dot.busy{background:var(--blue);animation:p 1s infinite}.dot.err{background:var(--red)}.dot.demo{background:#d49b00}
+@keyframes p{50%{opacity:.3}}@media(prefers-reduced-motion:reduce){.dot.busy{animation:none}}
+.stats{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.stat{background:var(--card);border-radius:12px;box-shadow:0 1px 0 rgba(0,0,0,.06),0 0 0 1px rgba(0,0,0,.04);padding:12px 14px;text-align:left;display:block;min-height:0;border:0;font-weight:400;width:100%;cursor:default}
+.stat .l{font-size:12.5px;color:var(--mut)}.stat .v{font-size:19px;font-weight:700;font-variant-numeric:tabular-nums;margin:2px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.stat .s{font-size:12px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+button.stat{cursor:pointer}button.stat:hover{box-shadow:0 0 0 2px #b9d3f5}button.stat.on{box-shadow:0 0 0 2px var(--blue)}
+.chip{display:inline-flex;gap:6px;align-items:center;background:#eaf4ff;color:#00408f;border-radius:99px;padding:2px 4px 2px 10px;font-size:12.5px}.chip button{min-height:22px;padding:0 7px;border:0;background:none;color:inherit}
+.tabs{display:inline-flex;gap:6px;margin:0 0 14px;padding:5px;background:var(--card);border-radius:12px;box-shadow:0 1px 0 rgba(0,0,0,.06),0 0 0 1px rgba(0,0,0,.06);flex-wrap:wrap}
+.tabs button{border:1px solid #d0d0d0;border-radius:9px;background:var(--soft);min-height:38px;color:var(--ink);font-weight:600;padding:0 16px;font-size:14px}
+.tabs button:hover{background:#ececec}.tabs button.on{background:#303030;border-color:#303030;color:#fff}
+.tabs .opt{font-weight:500;font-size:12px;opacity:.75}
+.info{font-size:12.5px;color:var(--mut);padding:10px 14px;border-bottom:1px solid var(--line);background:#fafafa}
+@media(max-width:1000px){.stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:760px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.recon{grid-template-columns:1fr}.hide-s{display:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+ <header class="top">
+  <div><h1>Bank Deposit Report</h1><div class="sub"><span class="dot" id="dot"></span><span id="syncText">Loading...</span></div></div>
+  <div class="acts">
+   <button id="demoBtn" title="Show the client's sample report (demo data)" hidden>Demo Mode: Off</button>
+   <button id="calBtn" aria-haspopup="true" aria-expanded="false" title="Date range"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4.5" width="14" height="12.5" rx="2"/><path d="M3 8.5h14M7 2.5v4M13 2.5v4"/></svg><span id="calLbl">Last 30 days</span></button>
+   <button id="refresh" class="ic" title="Refresh (Shift + click reloads everything)" aria-label="Refresh"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M16 10a6 6 0 1 1-1.8-4.3M16 3.5v3.7h-3.7"/></svg></button>
+   <div class="pop" id="pop" hidden role="menu"></div>
+  </div>
+ </header>
+ <div id="banners"></div>
+ <main id="view"><div class="loading">Loading payouts...</div></main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+{
+/* ---------- helpers ---------- */
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const LIVE=!!(window.shopify&&window.top!==window);
+const API='2025-10';let CUR='USD';
+const pad=n=>String(n).padStart(2,'0');
+const ymd=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const ld=iso=>iso?ymd(new Date(iso)):'';
+const addDays=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x};
+const r2=n=>Math.round((n||0)*100)/100;
+const money=n=>{try{return new Intl.NumberFormat('en-US',{style:'currency',currency:UI.demo?'USD':CUR}).format(r2(n))}catch(e){return r2(n).toFixed(2)}};
+const nf=n=>(n||0).toLocaleString('en-US');
+const nk=s=>String(s||'').trim().replace(/^#/,'').toLowerCase();
+const fmtDate=s=>s?new Date(s.length==10?s+'T12:00':s).toLocaleDateString('en-US',{day:'numeric',month:'short',year:'numeric'}):'';
+const fmtDT=s=>s?new Date(s).toLocaleString('en-US',{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit'}):'';
+const cardName=c=>String(c||'').replace(/_/g,' ').replace(/\b\w/g,m=>m.toUpperCase());
+const sum=(a,k)=>r2(a.reduce((s,r)=>s+(r[k]||0),0));
+const toast=m=>{if(LIVE&&window.shopify?.toast){try{shopify.toast.show(m);return}catch(e){}}const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('on'),2200)};
+const ICON={dl:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M10 3v9m0 0-3.5-3.5M10 12l3.5-3.5M4 14.5V16h12v-1.5"/></svg>',
+ print:'<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 7V3h8v4M6 14H4V8h12v6h-2M6 11h8v6H6z"/></svg>'};
+
+/* ---------- state ---------- */
+const mk=()=>({orders:new Map(),txns:new Map(),payouts:new Map(),lastSync:null,shop:'',shopName:'',noPayments:'',warn:''});
+const D=mk();            // real Shopify data
+const DM=mk();           // demo data, kept completely separate
+const UI={rep:'dep',demo:!LIVE,range:'30',from:'',to:'',q:'',f:'',open:new Set(),sel:new Set(),osel:new Set(),dopen:new Set(),liveRange:null};
+const BANK={live:new Set(),demo:new Set()}; // payouts the accountant confirmed against the bank statement
+const S=()=>UI.demo?DM:D;
+const bankSet=()=>UI.demo?BANK.demo:BANK.live;
+let syncing=false,syncErr='',progMsg='';
+
+/* ---------- cache (IndexedDB, only for speed) ---------- */
+const DB={o(){return new Promise((res,rej)=>{const r=indexedDB.open('payout-recon-app',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})},
+ async get(k){try{const db=await this.o();return await new Promise(res=>{const q=db.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>res()})}catch(e){return}},
+ async set(k,v){try{const db=await this.o();await new Promise(res=>{const t=db.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=res;t.onerror=res})}catch(e){}}};
+const key=()=>'data:'+(D.shop||'none');
+const save=()=>LIVE&&DB.set(key(),{v:6,orders:[...D.orders.values()],txns:[...D.txns.values()],payouts:[...D.payouts.values()],lastSync:D.lastSync,cur:CUR,shopName:D.shopName,noPayments:D.noPayments});
+async function load(){const d=await DB.get(key());if(!d||d.v!==6)return false;D.orders=new Map(d.orders.map(o=>[o.id,o]));D.txns=new Map(d.txns.map(t=>[t.id,t]));D.payouts=new Map(d.payouts.map(p=>[p.id,p]));D.lastSync=d.lastSync;CUR=d.cur||CUR;D.shopName=d.shopName||'';D.noPayments=d.noPayments||'';return true}
+const bankKey=()=>'bank:'+(UI.demo?'demo':(D.shop||'none'));
+async function loadBank(){const v=await DB.get(bankKey());const s=bankSet();s.clear();(v||[]).forEach(x=>s.add(x))}
+const saveBank=()=>DB.set(bankKey(),[...bankSet()]);
+
+/* ---------- Shopify Admin GraphQL (Direct API access, no backend) ---------- */
+async function gql(query,variables){
+ for(let a=0;a<8;a++){let j;
+  try{const r=await fetch(`shopify:admin/api/${API}/graphql.json`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query,variables})});j=await r.json()}
+  catch(e){if(a<3){await sleep(1500);continue}throw e}
+  const errs=j.errors||[];const codes=errs.map(e=>e.extensions?.code||'').join(',');
+  if(codes.includes('THROTTLED')){await sleep(2000+a*1500);continue}
+  if(errs.length&&!j.data){const err=new Error(errs.map(e=>e.message).join(' | '));err.code=codes;throw err}
+  if(errs.length)D.warn=errs.map(e=>e.message).join(' | ');
+  const ts=j.extensions?.cost?.throttleStatus;if(ts){const need=ts.maximumAvailable*0.4;if(ts.currentlyAvailable<need)await sleep(Math.min(8000,(need-ts.currentlyAvailable)/ts.restoreRate*1000))}
+  return j.data}
+ throw new Error('Shopify is busy right now. Please click Refresh in a moment.')}
+async function pageAll(q,vars,get,onNodes,n){let after=null;
+ do{let d;try{d=await gql(q,{...vars,after,n})}catch(e){if(/MAX_COST|cost/i.test((e.code||'')+e.message)&&n>2){n=Math.max(2,Math.floor(n/2));continue}throw e}
+  const c=get(d);if(!c)return false;onNodes(c.nodes);after=c.pageInfo.hasNextPage?c.pageInfo.endCursor:null}while(after);return true}
+
+const Q_SHOP=`{shop{name myshopifyDomain currencyCode}}`;
+const Q_ORDERS=`query($after:String,$q:String,$n:Int!){orders(first:$n,after:$after,query:$q,sortKey:UPDATED_AT){pageInfo{hasNextPage endCursor}nodes{
+ id legacyResourceId name createdAt cancelledAt paymentGatewayNames totalPriceSet{shopMoney{amount}}
+ customer{legacyResourceId displayName email} billingAddress{name company} shippingAddress{company} purchasingEntity{...on PurchasingCompany{company{name}}}
+ transactions(first:10){id kind status processedAt createdAt gateway formattedGateway amountSet{shopMoney{amount}} paymentDetails{...on CardPaymentDetails{company number wallet bin}}}}}}`;
+const Q_PAYOUTS=`query($after:String,$q:String,$n:Int!){shopifyPaymentsAccount{payouts(first:$n,after:$after,query:$q,sortKey:ISSUED_AT,reverse:true){pageInfo{hasNextPage endCursor}nodes{id legacyResourceId issuedAt status net{amount}}}}}`;
+const Q_TXNS=`query($after:String,$q:String,$n:Int!){shopifyPaymentsAccount{balanceTransactions(first:$n,after:$after,query:$q,hideTransfers:true,sortKey:PROCESSED_AT,reverse:true){pageInfo{hasNextPage endCursor}nodes{
+ id type transactionDate amount{amount} fee{amount} net{amount} associatedOrder{id name} associatedPayout{id status}}}}}`;
+
+const PAY=(gw,fg,c)=>{const g=(gw+' '+fg).toLowerCase();if(/cash on delivery|\bcod\b/.test(g))return'Cash on delivery';if(/bank/.test(g))return'Bank transfer';if(/money order|cheque|check/.test(g))return'Cheque / money order';
+ if(c?.wallet)return cardName(c.wallet);if(c?.company||/shopify_payments|stripe|paypal_card|card/.test(g))return'Credit / debit card';if(/paypal/.test(g))return'PayPal';if(/manual/.test(g))return'Manual';return fg||cardName(gw)||''};
+function normOrder(n){const tx=(n.transactions||[]).filter(t=>t.status=='SUCCESS');const pt=tx.find(t=>t.paymentDetails?.company)||tx.find(t=>/SALE|CAPTURE/.test(t.kind))||{};const c=pt.paymentDetails||{};
+ return{id:String(n.legacyResourceId||n.id),name:n.name,created:n.createdAt,cancelled:!!n.cancelledAt,total:+(n.totalPriceSet?.shopMoney?.amount||0),gateway:(n.paymentGatewayNames||[]).join(', '),card:c.company||'',
+  custId:n.customer?.legacyResourceId?String(n.customer.legacyResourceId):'',customer:n.customer?.displayName||n.billingAddress?.name||'',email:(n.customer?.email||'').toLowerCase(),
+  company:n.purchasingEntity?.company?.name||n.billingAddress?.company||n.shippingAddress?.company||'',
+  method:PAY(pt.gateway||'',pt.formattedGateway||(n.paymentGatewayNames||[])[0]||'',c),last4:String(c.number||'').replace(/\D/g,'').slice(-4),wallet:c.wallet?cardName(c.wallet):'',
+  txs:(n.transactions||[]).filter(t=>t.status=='SUCCESS'&&/^(SALE|CAPTURE|REFUND)$/.test(t.kind||'')).map(t=>({id:String(t.id||'').split('/').pop(),kind:t.kind.toLowerCase(),date:t.processedAt||t.createdAt,amount:+(t.amountSet?.shopMoney?.amount||0),gateway:t.gateway||''}))}}
+const normTxn=t=>({id:t.id,date:t.transactionDate,type:(t.type||'').toLowerCase(),amount:+t.amount.amount,fee:+t.fee.amount,net:+t.net.amount,orderName:t.associatedOrder?.name||'',payoutId:t.associatedPayout?.id||''});
+const normPayout=p=>({id:p.id,num:String(p.legacyResourceId||''),date:p.issuedAt,status:(p.status||'').toLowerCase(),net:+p.net.amount});
+
+/* ---------- sync (real Shopify data only) ---------- */
+async function sync(full){
+ if(!LIVE){render();return}
+ if(syncing)return;syncing=true;syncErr='';setStatus();
+ try{
+  const s=await gql(Q_SHOP);CUR=s.shop.currencyCode||CUR;D.shopName=s.shop.name;
+  if(D.shop!==s.shop.myshopifyDomain){D.shop=s.shop.myshopifyDomain;await load();if(!UI.demo)await loadBank();render()}
+  if(full){D.orders.clear();D.txns.clear();D.payouts.clear();D.lastSync=null}
+  const started=new Date().toISOString(),last=D.lastSync?Date.parse(D.lastSync):0;
+  progress('Loading orders...');
+  await pageAll(Q_ORDERS,{q:last?`updated_at:>'${new Date(last-3600e3).toISOString()}'`:null},d=>d.orders,ns=>{ns.forEach(n=>{const o=normOrder(n);D.orders.set(o.id,o)});progress(`Orders: ${nf(D.orders.size)}`)},20);
+  try{
+   const okP=await pageAll(Q_PAYOUTS,{q:last?`issued_at:>=${ymd(new Date(last-30*864e5))}`:null},d=>d.shopifyPaymentsAccount?.payouts,ns=>{ns.forEach(p=>D.payouts.set(p.id,normPayout(p)));progress(`Payouts: ${nf(D.payouts.size)}`)},100);
+   if(!okP)throw new Error('Shopify Payments is not active on this store, so Shopify has no bank payouts to show.');
+   await pageAll(Q_TXNS,{q:last?`processed_at:>=${ymd(new Date(last-21*864e5))}`:null},d=>d.shopifyPaymentsAccount?.balanceTransactions,ns=>{ns.forEach(t=>D.txns.set(t.id,normTxn(t)));progress(`Payout transactions: ${nf(D.txns.size)}`)},100);
+   D.noPayments='';
+  }catch(e){D.noPayments=e.message}
+  D.lastSync=started;
+ }catch(e){syncErr=e.message||String(e)}
+ finally{syncing=false;progMsg='';await save();setStatus();render()}}
+function progress(m){progMsg=m;setStatus()}
+function setStatus(){
+ $('#dot').className='dot'+(UI.demo?' demo':syncing?' busy':syncErr?' err':'');
+ $('#syncText').textContent=UI.demo?'Demo Mode · sample data, not from Shopify':(D.shopName?D.shopName+' · ':'')+(syncing?(progMsg||'Updating...'):syncErr?'Update failed':D.lastSync?`Updated ${fmtDT(D.lastSync)}`:'');
+ const db=$('#demoBtn');db.hidden=!LIVE;db.textContent=UI.demo?'Demo Mode: On':'Demo Mode: Off';db.classList.toggle('demo-on',UI.demo);
+ const b=[];
+ if(UI.demo)b.push(`<div class="banner demo"><b>DEMO DATA.</b> This is the client's sample report (payout of November 12, 2026, $11,218.67) plus three labelled examples of a refund, a difference and a not-yet-paid-out transaction. Nothing here comes from Shopify.${LIVE?' Switch Demo Mode off to see the store\'s real payouts.':''}</div>`);
+ else{
+  if(syncErr)b.push(`<div class="banner err">Data could not be updated: ${esc(syncErr)}</div>`);
+  if(D.noPayments&&UI.rep=='dep')b.push(`<div class="banner">${esc(D.noPayments)} Payouts appear here once Shopify Payments is active and paying out. Daily Sales is available as a separate report, but it is not a bank deposit report.</div>`);
+  if(D.warn)b.push(`<div class="banner">Some fields could not be loaded (permission): ${esc(D.warn.slice(0,200))}</div>`);}
+ $('#banners').innerHTML=b.join('')}
+
+/* ---------- date range ---------- */
+const RANGES=[['7','Last 7 days'],['30','Last 30 days'],['90','Last 90 days'],['mtd','This month'],['lm','Last month'],['ytd','This year'],['all','All time']];
+function bounds(){const now=new Date(),t=ymd(now);let f=null,to=t;
+ switch(UI.range){case'7':f=ymd(addDays(now,-6));break;case'30':f=ymd(addDays(now,-29));break;case'90':f=ymd(addDays(now,-89));break;
+  case'mtd':f=`${now.getFullYear()}-${pad(now.getMonth()+1)}-01`;break;
+  case'lm':f=ymd(new Date(now.getFullYear(),now.getMonth()-1,1));to=ymd(new Date(now.getFullYear(),now.getMonth(),0));break;
+  case'ytd':f=`${now.getFullYear()}-01-01`;break;case'all':f=null;to='9999-12-31';break;case'custom':f=UI.from||null;to=UI.to||t;break}
+ return{f,to}}
+const inB=(d,b)=>!!d&&(!b.f||d>=b.f)&&d<=b.to;
+const rangeTxt=()=>{const b=bounds();return UI.range=='all'?'All time':`${b.f?fmtDate(b.f):'Start'} to ${fmtDate(b.to)}`};
+function drawPop(){const b=bounds();$('#pop').innerHTML=RANGES.map(([v,l])=>`<button data-r="${v}" class="${UI.range==v?'on':''}" role="menuitem">${l}</button>`).join('')+
+ `<div class="cu">Custom date range<input type="date" id="cf" value="${esc(UI.range=='custom'?UI.from:b.f||'')}" aria-label="From"><input type="date" id="ct" value="${esc(b.to=='9999-12-31'?ymd(new Date()):b.to)}" aria-label="To"><button class="pri" id="capply">Apply</button></div>`;
+ $('#calLbl').textContent=UI.range=='custom'?rangeTxt():(RANGES.find(r=>r[0]==UI.range)||[])[1]}
+function togglePop(open){const p=$('#pop');open=open??p.hidden;if(open)drawPop();p.hidden=!open;$('#calBtn').setAttribute('aria-expanded',open)}
+
+/* ---------- Bank Deposit Report: payout -> balance transactions -> order -> customer ---------- */
+/* Grouping is by the real Shopify payout ID. Orders are found by order number (never by amount). */
+let OIDX=null;const orderByName=n=>{if(!OIDX){OIDX=new Map();for(const o of S().orders.values())OIDX.set(nk(o.name),o)}return OIDX.get(nk(n))};
+const kindOf=t=>/^(charge|sale|capture|payment)$/.test(t)?'charge':t=='refund'?'refund':/tax/.test(t)?'tax':'adj';
+const KLBL={refund:'Refund',tax:'Marketplace sales tax'};
+function rows(){OIDX=null;return[...S().txns.values()].map(t=>{const o=t.orderName?orderByName(t.orderName):null,k=kindOf(t.type);
+ return{...t,kind:k,order:t.orderName,orderId:o?.id||'',customer:o?.customer||'',custId:o?.custId||'',email:o?.email||'',company:o?.company||'',
+  card:cardName(o?.card||''),last4:o?.last4||'',wallet:o?.wallet||'',
+  label:k=='charge'?'':KLBL[k]||cardName(t.type)||'Adjustment',
+  gross:k=='charge'?t.amount:0,refunded:k=='refund'?t.amount:0,tax:k=='tax'?t.amount:0,other:k=='adj'?t.amount:0}})}
+const PEND='pending';
+function groups(){const m=new Map(),P=S().payouts;
+ for(const p of P.values())m.set(p.id,{id:p.id,num:p.num,date:ld(p.date),status:p.status,actual:p.net,rows:[]});
+ for(const r of rows()){const id=r.payoutId&&m.has(r.payoutId)?r.payoutId:r.payoutId?'unknown:'+r.payoutId:PEND;let g=m.get(id);
+  if(!g){g={id,num:'',date:'',status:id==PEND?'pending':'unknown',actual:null,rows:[]};m.set(id,g)}g.rows.push(r)}
+ for(const g of m.values())calc(g);
+ return[...m.values()].sort((a,b)=>(a.id==PEND)-(b.id==PEND)||(b.date||'9999').localeCompare(a.date||'9999'))}
+/* Every transaction is counted once, in exactly one bucket, so nothing is double-counted. */
+function calc(g){g.rows.sort((a,b)=>(a.kind!='charge'&&a.kind!='refund')-(b.kind!='charge'&&b.kind!='refund')||nk(b.order).localeCompare(nk(a.order),undefined,{numeric:true}));
+ g.gross=sum(g.rows,'gross');g.refunded=sum(g.rows,'refunded');g.tax=sum(g.rows,'tax');g.other=sum(g.rows,'other');g.fees=sum(g.rows,'fee');
+ g.calcNet=r2(g.gross+g.refunded+g.tax+g.other-g.fees);
+ g.custs=[...new Set(g.rows.map(r=>r.customer).filter(Boolean))];g.custN=new Set(g.rows.map(r=>r.custId||r.customer).filter(Boolean)).size;
+ g.orders=new Set(g.rows.map(r=>r.order).filter(Boolean)).size;g.txN=g.rows.length;
+ g.diff=g.actual==null?null:r2(g.actual-g.calcNet);
+ g.recon=g.partial?'part':g.actual==null||!g.rows.length?'unv':Math.abs(g.diff)<0.005?'match':'mismatch'}
+const isReal=g=>g.actual!=null;
+function visible(useF=true){const b=bounds(),q=UI.q.trim().toLowerCase(),qn=parseFloat(q.replace(/[^\d.\-]/g,''));const isNum=q&&/^[-$\s\d.,]+$/.test(q)&&!isNaN(qn);
+ return groups().filter(g=>{
+  const d=g.date||ld(g.rows[0]?.date);if(!inB(d,b)&&!(g.status=='scheduled'||g.status=='in_transit'))return false;
+  if(useF&&UI.f=='match'&&g.recon!='match')return false;if(useF&&UI.f=='diff'&&g.recon!='mismatch')return false;
+  if(!q)return true;
+  if(isNum){const n=Math.abs(qn);if([g.actual,g.calcNet].some(v=>v!=null&&Math.abs(Math.abs(v)-n)<0.005))return true;if(g.rows.some(r=>[r.amount,r.net,r.gross].some(v=>Math.abs(Math.abs(v||0)-n)<0.005)))return true}
+  if((g.date||'').includes(q)||fmtDate(g.date).toLowerCase().includes(q)||String(g.num).includes(q))return true;
+  return g.rows.some(r=>nk(r.order)==nk(q)||[r.order,r.customer,r.custId,r.company,r.email].some(v=>String(v||'').toLowerCase().includes(q)))})}
+const RL={match:'Matched',mismatch:'Mismatch',unv:'Not Verified',part:'Selected orders only'};
+const PST={paid:'Paid',in_transit:'In transit',scheduled:'Scheduled',failed:'Failed',canceled:'Canceled',pending:'Not yet paid out',unknown:'Payout not loaded'};
+const badge=g=>`<span class="badge ${g.recon}">${RL[g.recon]}</span>`;
+const bankBadge=g=>!isReal(g)?'<span class="small">-</span>':bankSet().has(g.id)?'<span class="badge bank">Confirmed</span>':'<span class="small">Not verified</span>';
+const neg=v=>v<0?`<span class="neg">-${money(-v)}</span>`:money(v);
+const zero=v=>v?neg(v):`<span class="small">${money(0)}</span>`;
+const okey=(g,r)=>g.id+'|'+r.id;
+const gTitle=g=>g.id==PEND?'Not yet paid out':g.status=='unknown'?'Payout details not loaded':fmtDate(g.date);
+
+function summaryHTML(g){const L=(l,v,c='')=>`<div class="${c}"><span>${l}</span><span>${v}</span></div>`;
+ return`<div class="sum">${L('Total gross payments',neg(g.gross))}${L('Total refunded payments',neg(g.refunded))}${L('Marketplace sales tax adjustments',neg(g.tax))}${g.other?L('Other adjustments',neg(g.other)):''}${L('Total processing fees',neg(-g.fees))}
+ ${L(g.partial?'Net for selected orders':'Calculated net deposit',neg(g.calcNet),'calc')}
+ ${L('Actual Shopify payout amount',g.partial?(g.full!=null?money(g.full)+' <span class="small">(full payout)</span>':'Not available'):g.actual!=null?neg(g.actual):'<span class="small">Not available</span>','act')}
+ ${L('Difference',g.diff==null?'<span class="small">Cannot be checked</span>':`<span class="${Math.abs(g.diff)<0.005?'ok':'bad'}">${neg(g.diff)}</span>`)}
+ ${L('Reconciliation status',badge(g),'st-'+g.recon)}</div>`}
+
+function blend(g){const sel=g.rows.filter(r=>UI.osel.has(okey(g,r))),all=g.rows.length&&sel.length==g.rows.length,bank=bankSet().has(g.id);
+ return`<div class="obar">${sel.length?`<b>${sel.length} of ${g.rows.length} lines selected</b><button data-osc="${esc(g.id)}">${ICON.dl}CSV</button><button class="pri" data-osp="${esc(g.id)}">${ICON.dl}PDF</button><button class="ghost" data-oclr="${esc(g.id)}">Clear</button>`:`${g.num?`Shopify payout #${esc(g.num)} · `:''}Shopify status: <b>${esc(PST[g.status]||g.status)}</b> · ${g.txN} transactions · ${g.orders} orders · ${g.custN} customers`}</div>
+ <div class="blend"><table><thead><tr><th class="ck"><input type="checkbox" data-oall="${esc(g.id)}"${all?' checked':''} aria-label="Select all lines"></th><th>Order #</th><th>Customer name</th><th>Customer ID</th><th>Company name</th><th>Credit card type</th><th class="n">Gross payment</th><th class="n">Refunded payment</th><th class="n">Processing fee</th><th class="n">Net payment</th><th></th></tr></thead><tbody>${
+ g.rows.map(r=>{const adj=r.kind=='tax'||r.kind=='adj';return`<tr class="${adj?'adj':''}"><td class="ck"><input type="checkbox" data-ock="${esc(okey(g,r))}"${UI.osel.has(okey(g,r))?' checked':''} aria-label="Select line"></td>
+  <td><b>${esc(r.order)||'-'}</b></td><td>${adj?esc(r.label):esc(r.customer||'-')}${r.kind=='refund'?' <span class="small">(refund)</span>':''}</td><td>${esc(r.custId)}</td><td>${esc(r.company)}</td>
+  <td>${esc(r.card||(adj?'':'-'))}${r.last4?` <span class="small">•••• ${esc(r.last4)}</span>`:''}${r.wallet?` <span class="small">(${esc(r.wallet)})</span>`:''}</td>
+  <td class="n">${adj?neg(r.amount):zero(r.gross)}</td><td class="n">${zero(r.refunded)}</td><td class="n">${zero(-r.fee)}</td><td class="n"><b>${neg(r.net)}</b></td>
+  <td class="n">${r.order?`<button class="ghost" data-orc="${esc(okey(g,r))}" title="CSV for this order">CSV</button><button class="ghost" data-orp="${esc(okey(g,r))}" title="PDF for this order">PDF</button>`:''}</td></tr>`}).join('')}
+ </tbody></table></div>
+ <div class="recon"><div class="note">
+  <p style="margin:0 0 8px"><b>Shopify payout check:</b> the transactions above are added up and compared with the payout amount Shopify reports. ${g.recon=='unv'?'Shopify has not reported a payout amount for these transactions yet, so this cannot be marked as reconciled.':''}</p>
+  ${isReal(g)?`<p style="margin:0 0 8px"><b>Bank statement check (separate):</b> ${bank?'<span class="ok">Confirmed against the bank statement.</span>':'Not verified yet. Compare this payout amount with your bank statement, then mark it.'}</p>
+  <button data-bank="${esc(g.id)}">${bank?'Undo bank statement confirmation':'Mark as confirmed in bank statement'}</button>`:''}
+  <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap"><button data-c="${esc(g.id)}">${ICON.dl}CSV</button><button data-pdf="${esc(g.id)}">${ICON.dl}PDF</button><button data-prt="${esc(g.id)}">${ICON.print}Print</button></div>
+ </div>${summaryHTML(g)}</div>`}
+/* part of a payout (some lines only): totals are for those lines; the full payout amount is kept for reference */
+function sub(g,rows){const x={...g,rows,actual:null,full:g.actual,partial:true};calc(x);return x}
+const orderPart=key=>{const i=key.lastIndexOf('|'),g=VIS.find(x=>x.id==key.slice(0,i));if(!g)return null;const r=g.rows.find(x=>x.id==key.slice(i+1));return r?sub(g,g.rows.filter(x=>x.order&&x.order==r.order)):null};
+const selPart=gid=>{const g=VIS.find(x=>x.id==gid);return g?sub(g,g.rows.filter(r=>UI.osel.has(okey(g,r)))):null};
+
+let VIS=[];
+function render(){setStatus();const v=$('#view');
+ if(!UI.demo&&!D.lastSync&&syncing){v.innerHTML=`<div class="card loading">Loading the store's payouts and orders for the first time. This can take a minute.</div>`;return}
+ const keepQ=document.activeElement?.id=='q';
+ const tabs=`<nav class="tabs"><button data-rep="dep" class="${UI.rep=='dep'?'on':''}">Bank Deposits</button><button data-rep="daily" class="${UI.rep=='daily'?'on':''}">Daily Sales <span class="opt">(optional)</span></button></nav>`;
+ v.innerHTML=UI.rep=='daily'?tabs+dailyView():depView(tabs);
+ if(keepQ){const q=$('#q');if(q){q.focus();q.setSelectionRange(q.value.length,q.value.length)}}}
+
+function depView(tabs){
+ VIS=visible();const ids=new Set(VIS.map(g=>g.id));[...UI.sel].forEach(k=>ids.has(k)||UI.sel.delete(k));
+ const B=visible(false),real=B.filter(isReal),paid=real.filter(g=>g.status=='paid'),up=real.filter(g=>g.status=='in_transit'||g.status=='scheduled');
+ const allRows=B.flatMap(g=>g.rows),ordN=new Set(allRows.map(r=>r.order).filter(Boolean)).size,custN=new Set(allRows.map(r=>r.custId||r.customer).filter(Boolean)).size;
+ const mN=real.filter(g=>g.recon=='match').length,dN=real.filter(g=>g.recon=='mismatch').length,uN=B.filter(g=>g.recon=='unv').length;
+ const st=(k,l,val,sub,cls='')=>k?`<button class="stat ${UI.f==k?'on':''}" data-f="${k}"><div class="l">${l}</div><div class="v ${cls}">${val}</div><div class="s">${sub}</div></button>`:`<div class="stat"><div class="l">${l}</div><div class="v ${cls}">${val}</div><div class="s">${sub}</div></div>`;
+ const nSel=UI.sel.size,all=VIS.length&&VIS.every(g=>UI.sel.has(g.id)),noPay=!UI.demo&&!S().payouts.size;
+ return`<div class="stats">${st('','Total payout amount',money(real.reduce((a,g)=>a+g.actual,0)),rangeTxt())}${
+  st('','Total bank payouts',nf(real.length),`${nf(paid.length)} paid${up.length?` · ${nf(up.length)} upcoming`:''}`)}${
+  st('','Total orders',nf(ordN),'in these payouts')}${st('','Total customers',nf(custN),'in these payouts')}${
+  st('match','Matched payouts',nf(mN),mN?'Click to show only these':'None yet','ok')}${
+  st('diff','Payouts with differences',nf(dN),dN?'Click to show them':uN?`${nf(uN)} not verified`:real.length?'All payouts match':'Nothing to check',dN?'bad':'')}</div>
+ ${tabs}
+ ${UI.f?`<div style="margin:-4px 0 10px"><span class="chip">${UI.f=='diff'?'Showing payouts with a difference':'Showing matched payouts'}<button data-f="" aria-label="Clear filter">&times;</button></span></div>`:''}
+ <div class="card"><div class="bar">
+  <label class="search"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="9" cy="9" r="5.5"/><path d="m13.5 13.5 3 3"/></svg><input id="q" type="search" placeholder="Customer name, order # or amount" value="${esc(UI.q)}" aria-label="Search"></label>
+  <div class="dl"><span>${nSel?`<b>${nSel} selected</b>`:`All ${nf(VIS.length)} payouts`}</span><button id="dcsv">${ICON.dl}CSV</button><button id="dpdf" class="pri">${ICON.dl}PDF</button><button id="dprt">${ICON.print}Print</button>${nSel?'<button class="ghost" id="dclr">Clear</button>':''}</div></div>
+  ${VIS.length?`<div class="tw"><table><thead><tr><th class="ck"><input type="checkbox" id="all"${all?' checked':''} aria-label="Select all payouts"></th><th>Payout date</th><th class="n">Orders</th><th class="n hide-s">Customers</th><th class="n">Payout amount</th><th>Reconciliation</th><th class="hide-s">Bank statement</th><th></th></tr></thead><tbody>${
+   VIS.map(g=>{const o=UI.open.has(g.id);return`<tr class="p r-${g.recon}${o?' open':''}" data-k="${esc(g.id)}"><td class="ck"><input type="checkbox" data-ck="${esc(g.id)}"${UI.sel.has(g.id)?' checked':''} aria-label="Select payout"></td>
+    <td><span class="chev">&rsaquo;</span> <b>${esc(gTitle(g))}</b><div class="small" style="padding-left:18px">${g.id==PEND?'Shopify has not paid these out yet':g.status=='unknown'?'Outside the loaded data':g.status=='paid'?'Paid':esc(PST[g.status]||g.status)}${g.num?` · #${esc(g.num)}`:''}</div></td>
+    <td class="n">${g.orders}</td><td class="n hide-s">${g.custN}</td>
+    <td class="n"><b>${g.actual!=null?neg(g.actual):'<span class="small">Not available</span>'}</b></td><td>${badge(g)}${g.recon=='mismatch'?` <span class="small bad">${neg(g.diff)}</span>`:''}</td><td class="hide-s">${bankBadge(g)}</td>
+    <td class="n"><button class="ghost" data-c="${esc(g.id)}" title="CSV for this payout">CSV</button><button class="ghost" data-pdf="${esc(g.id)}" title="PDF for this payout">PDF</button></td></tr>${o?`<tr class="det"><td colspan="8">${blend(g)}</td></tr>`:''}`}).join('')}</tbody></table></div>
+   <div class="foot">${nf(VIS.length)} payouts · Click a payout to see every order, customer and the reconciliation summary. Tick payouts to download only those.</div>`
+  :noPay?`<div class="empty"><b>No Shopify bank payouts found.</b><br>${esc(D.noPayments||'This store has no Shopify Payments payouts in this date range.')}<br>Daily sales and manual payments are not shown here, because they are not bank deposits.<br><br>${LIVE?'<button class="pri" id="goDemo">Open Demo Mode</button> ':''}<button data-rep="daily">View Daily Sales</button></div>`
+  :`<div class="empty">No payouts in this date range${UI.q?' match your search':''}.</div>`}</div>`}
+
+/* ---------- Daily Sales (optional, separate; NOT bank deposits) ---------- */
+function days(){const b=bounds(),q=UI.q.trim().toLowerCase(),m=new Map();
+ for(const o of S().orders.values()){if(o.cancelled)continue;const d=ld(o.created);if(!inB(d,b))continue;
+  if(q&&![o.name,o.customer,o.custId,o.company,o.email,String(o.total)].some(v=>String(v||'').toLowerCase().includes(q)))continue;
+  let g=m.get(d);if(!g){g={date:d,orders:[]};m.set(d,g)}g.orders.push(o)}
+ const G=[...m.values()].sort((a,b)=>b.date.localeCompare(a.date));
+ G.forEach(g=>{g.orders.sort((a,b)=>nk(b.name).localeCompare(nk(a.name),undefined,{numeric:true}));g.sales=r2(g.orders.reduce((a,o)=>a+o.total,0));g.refunds=r2(g.orders.reduce((a,o)=>a+(o.txs||[]).filter(t=>t.kind=='refund').reduce((s,t)=>s-Math.abs(t.amount),0),0));g.custN=new Set(g.orders.map(o=>o.custId||o.customer).filter(Boolean)).size});return G}
+let DAYS=[];
+function dailyView(){DAYS=days();
+ return`<div class="card"><div class="info"><b>Daily Sales</b> groups orders by the day they were placed. It is <b>not</b> a bank deposit report: these amounts are order totals before fees, and they include COD, bank transfer and other manual payments. For bank deposits use the Bank Deposits report.</div>
+ <div class="bar"><label class="search"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="9" cy="9" r="5.5"/><path d="m13.5 13.5 3 3"/></svg><input id="q" type="search" placeholder="Customer name, order # or amount" value="${esc(UI.q)}" aria-label="Search"></label>
+ <div class="dl"><button id="dayCsv">${ICON.dl}Daily Sales CSV</button></div></div>
+ ${DAYS.length?`<div class="tw"><table><thead><tr><th>Order date</th><th class="n">Orders</th><th class="n">Customers</th><th class="n">Order totals</th><th class="n">Refunds</th></tr></thead><tbody>${DAYS.map(g=>{const o=UI.dopen.has(g.date);
+  return`<tr class="p${o?' open':''}" data-day="${g.date}"><td><span class="chev">&rsaquo;</span> <b>${fmtDate(g.date)}</b></td><td class="n">${g.orders.length}</td><td class="n">${g.custN}</td><td class="n">${money(g.sales)}</td><td class="n">${zero(g.refunds)}</td></tr>${o?`<tr class="det"><td colspan="5"><div class="blend" style="margin-top:10px"><table><thead><tr><th>Order #</th><th>Customer name</th><th>Customer ID</th><th>Company name</th><th>Payment method</th><th>Card</th><th class="n">Order total</th></tr></thead><tbody>${g.orders.map(x=>`<tr><td><b>${esc(x.name)}</b></td><td>${esc(x.customer||'-')}</td><td>${esc(x.custId)}</td><td>${esc(x.company)}</td><td>${esc(x.method)}</td><td>${esc(cardName(x.card))}${x.last4?` <span class="small">•••• ${esc(x.last4)}</span>`:''}</td><td class="n">${money(x.total)}</td></tr>`).join('')}</tbody></table></div></td></tr>`:''}`}).join('')}</tbody></table></div>
+  <div class="foot">${nf(DAYS.length)} days · ${nf(DAYS.reduce((a,g)=>a+g.orders.length,0))} orders · ${money(DAYS.reduce((a,g)=>a+g.sales,0))} in order totals (not bank deposits)</div>`
+ :`<div class="empty">No orders in this date range.</div>`}</div>`}
+
+/* ---------- downloads ---------- */
+const pick=()=>UI.sel.size?VIS.filter(g=>UI.sel.has(g.id)):VIS;
+function dlBlob(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
+const tag=()=>UI.demo?'DEMO-':'';
+const fname=G=>tag()+(G.length==1&&G[0].partial?`payout-${G[0].date||'pending'}-${G[0].orders==1?'order-'+nk(G[0].rows.find(r=>r.order)?.order):'selected-lines'}`:G.length==1?`payout-${G[0].date||'pending'}`:(()=>{const b=bounds();return`bank-deposits-${b.f||'all'}-to-${b.to=='9999-12-31'?ymd(new Date()):b.to}`})());
+const COLS=['Payout date','Shopify payout ID','Shopify payout status','Reconciliation status','Bank statement','Line type','Order #','Customer name','Customer ID','Company name','Credit card type','Card ending','Transaction date','Gross payment','Refunded payment','Adjustment','Processing fee','Net payment'];
+const lineType=r=>r.kind=='charge'?'Order payment':r.kind=='refund'?'Refund':r.label;
+const bankTxt=g=>!isReal(g)&&!g.partial?'':bankSet().has(g.id)?'Confirmed':'Not verified';
+function summaryLines(g){const S2=[['Total gross payments',g.gross],['Total refunded payments',g.refunded],['Marketplace sales tax adjustments',g.tax]];if(g.other)S2.push(['Other adjustments',g.other]);
+ S2.push(['Total processing fees',-g.fees],[g.partial?'Net for selected lines':'Calculated net deposit',g.calcNet],['Actual Shopify payout amount',g.partial?(g.full!=null?`${r2(g.full).toFixed(2)} (full payout)`:'Not available'):g.actual!=null?g.actual:'Not available'],['Difference',g.diff==null?'Cannot be checked':g.diff],['Reconciliation status',RL[g.recon]]);return S2}
+function dlCSV(G){if(!G.length)return toast('Nothing to download');const q=v=>{v=v??'';v=typeof v=='number'?v.toFixed(2):String(v);return/[",\n]/.test(v)?`"${v.replace(/"/g,'""')}"`:v};
+ const out=[];if(UI.demo)out.push(['DEMO DATA: sample report, not from Shopify']);out.push(COLS);
+ G.forEach((g,i)=>{const head=[g.date,g.num,PST[g.status]||g.status,RL[g.recon],bankTxt(g)];
+  g.rows.forEach(r=>out.push([...head,lineType(r),r.order,r.kind=='tax'||r.kind=='adj'?'':r.customer,r.custId,r.company,r.card,r.last4,fmtDT(r.date),r.kind=='charge'?r.gross:0,r.refunded,r.tax+r.other,-r.fee,r.net]));
+  summaryLines(g).forEach(([l,v])=>out.push([...head,'Summary: '+l,'','','','','','','','','','','',v]));
+  if(i<G.length-1)out.push([])});
+ dlBlob(new Blob(['﻿'+out.map(r=>r.map(q).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}),fname(G)+'.csv');toast('Downloading CSV')}
+function dayCSV(){if(!DAYS.length)return toast('Nothing to download');const q=v=>{v=v??'';v=typeof v=='number'?v.toFixed(2):String(v);return/[",\n]/.test(v)?`"${v.replace(/"/g,'""')}"`:v};
+ const out=[];if(UI.demo)out.push(['DEMO DATA: sample report, not from Shopify']);out.push(['DAILY SALES (orders by order date, not bank deposits)']);out.push(['Order date','Order #','Customer name','Customer ID','Company name','Payment method','Credit card type','Card ending','Order total']);
+ DAYS.forEach(g=>g.orders.forEach(o=>out.push([g.date,o.name,o.customer,o.custId,o.company,o.method,cardName(o.card),o.last4,o.total])));
+ dlBlob(new Blob(['﻿'+out.map(r=>r.map(q).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}),tag()+'daily-sales.csv');toast('Downloading CSV')}
+const loadScript=src=>new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>rej(new Error('Could not load the PDF library. Check that the vendor folder is uploaded.'));document.head.appendChild(s)});
+async function PDF(){if(!window.jspdf)await loadScript('vendor/jspdf.umd.min.js');if(!window.jspdf.jsPDF.API.autoTable)await loadScript('vendor/jspdf.plugin.autotable.min.js');return window.jspdf.jsPDF}
+const pt=v=>String(v??'').replace(/[  ]/g,' ').replace(/•/g,'*').replace(/[^\x00-\xff]/g,'?');
+const pm=n=>`${(n<0?'-':'')}${money(Math.abs(n)).replace(/[  ]/g,' ')}`.replace(/[^\x00-\xff]/g,'')||`${UI.demo?'USD':CUR} ${r2(n).toFixed(2)}`;
+async function dlPDF(G){if(!G.length)return toast('Nothing to download');
+ try{toast('Creating PDF...');const J=await PDF();const doc=new J({unit:'pt',format:'a4',orientation:'landscape'});const W=doc.internal.pageSize.getWidth();
+  G.forEach((g,i)=>{if(i)doc.addPage();let y=40;
+   if(UI.demo){doc.setFillColor(255,241,194);doc.rect(36,26,W-72,18,'F');doc.setFontSize(9);doc.setTextColor(138,97,0);doc.text('DEMO DATA: sample report, not from Shopify',W/2,38,{align:'center'});y=62}
+   doc.setTextColor(25);doc.setFont('helvetica','bold');doc.setFontSize(15);doc.text(pt(UI.demo?'Demo Store':D.shopName||'Store'),36,y);
+   doc.text('Bank Deposit Report',W-36,y,{align:'right'});doc.setFont('helvetica','normal');doc.setFontSize(10);doc.setTextColor(90);
+   doc.text(pt(`Payout date: ${gTitle(g)}   |   Shopify status: ${PST[g.status]||g.status}${g.num?`   |   Payout #${g.num}`:''}`),36,y+18);
+   doc.text(pt(g.partial?`Selected lines only (${g.orders} order${g.orders==1?'':'s'})`:`${g.orders} orders | ${g.custN} customers | ${g.txN} transactions`),W-36,y+18,{align:'right'});
+   const body=g.rows.map(r=>{const adj=r.kind=='tax'||r.kind=='adj';return[r.order||'-',adj?r.label:(r.customer||'-')+(r.kind=='refund'?' (refund)':''),r.custId,r.company,r.card+(r.last4?` *${r.last4}`:''),adj?pm(r.amount):pm(r.gross),pm(r.refunded),pm(-r.fee),pm(r.net)].map(pt)});
+   doc.autoTable({startY:y+30,margin:{left:36,right:36},theme:'plain',styles:{fontSize:9,cellPadding:5,textColor:30},headStyles:{fillColor:[31,58,95],textColor:255,fontStyle:'bold'},alternateRowStyles:{fillColor:[248,248,248]},
+    head:[['Order #','Customer name','Customer ID','Company name','Credit card type','Gross payment','Refunded payment','Processing fee','Net payment']],body,
+    didParseCell:d=>{if(d.column.index>4)d.cell.styles.halign='right';if(d.section=='body'&&d.column.index>4&&String(d.cell.raw).trim().startsWith('-'))d.cell.styles.textColor=[199,10,36];
+     if(d.section=='body'&&!g.rows[d.row.index]?.order)d.cell.styles.fontStyle='italic'}});
+   const L=summaryLines(g).map(([l,v])=>[l,typeof v=='number'?pm(v):v]);
+   doc.autoTable({startY:doc.lastAutoTable.finalY+14,margin:{left:W-36-300,right:36},tableWidth:300,theme:'grid',styles:{fontSize:9.5,cellPadding:5,textColor:30,lineColor:[225,225,225]},
+    body:L.map(r=>r.map(pt)),columnStyles:{1:{halign:'right'}},
+    didParseCell:d=>{const l=L[d.row.index][0];if(/^(Calculated|Net for|Actual)/.test(l)){d.cell.styles.fontStyle='bold';d.cell.styles.fillColor=[234,244,255]}
+     if(l=='Reconciliation status'){d.cell.styles.fontStyle='bold';d.cell.styles.fillColor=g.recon=='match'?[227,246,238]:g.recon=='mismatch'?[254,233,232]:[243,243,243];if(d.column.index==1)d.cell.styles.textColor=g.recon=='match'?[4,123,93]:g.recon=='mismatch'?[199,10,36]:[60,60,60]}
+     if(d.column.index==1&&String(d.cell.raw).trim().startsWith('-'))d.cell.styles.textColor=[199,10,36]}});
+   if(isReal(g)){doc.setFontSize(9);doc.setTextColor(90);doc.text(pt(`Bank statement check (separate from the Shopify check): ${bankTxt(g)}`),36,doc.lastAutoTable.finalY+18)}});
+  doc.save(fname(G)+'.pdf')}catch(e){toast(e.message||String(e))}}
+function printReport(G){if(!G.length)return toast('Nothing to print');
+ const css=`body{font:12px/1.45 -apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#222;margin:24px}h2{margin:0;font-size:16px}.m{color:#666;margin:2px 0 10px}table{border-collapse:collapse;width:100%;margin-bottom:10px}th,td{border-bottom:1px solid #ddd;padding:5px 7px;text-align:left}th{background:#1f3a5f;color:#fff;font-size:11px}.n{text-align:right}.neg{color:#c70a24}.i td{font-style:italic}.sum{width:340px;margin-left:auto}.sum td{border:1px solid #e3e3e3}.b{font-weight:700;background:#eaf4ff}.ok{color:#047b5d;font-weight:700}.bad{color:#c70a24;font-weight:700}.demo{background:#fff1c2;color:#8a6100;padding:5px 8px;text-align:center;margin-bottom:10px}.pg{page-break-after:always}.pg:last-child{page-break-after:auto}`;
+ const pv=n=>n<0?`<span class="neg">-${money(-n)}</span>`:money(n);
+ const html=G.map(g=>`<div class="pg">${UI.demo?'<div class="demo">DEMO DATA: sample report, not from Shopify</div>':''}<h2>Bank Deposit Report · ${esc(gTitle(g))}</h2><div class="m">Shopify status: ${esc(PST[g.status]||g.status)}${g.num?` · Payout #${esc(g.num)}`:''} · ${g.orders} orders · ${g.custN} customers · Bank statement: ${esc(bankTxt(g)||'-')}</div>
+  <table><tr><th>Order #</th><th>Customer name</th><th>Customer ID</th><th>Company name</th><th>Credit card type</th><th class="n">Gross</th><th class="n">Refunded</th><th class="n">Fee</th><th class="n">Net</th></tr>${g.rows.map(r=>{const adj=r.kind=='tax'||r.kind=='adj';return`<tr class="${adj?'i':''}"><td>${esc(r.order||'-')}</td><td>${esc(adj?r.label:r.customer)}</td><td>${esc(r.custId)}</td><td>${esc(r.company)}</td><td>${esc(r.card)}${r.last4?' *'+esc(r.last4):''}</td><td class="n">${pv(adj?r.amount:r.gross)}</td><td class="n">${pv(r.refunded)}</td><td class="n">${pv(-r.fee)}</td><td class="n">${pv(r.net)}</td></tr>`}).join('')}</table>
+  <table class="sum">${summaryLines(g).map(([l,v])=>`<tr class="${/^(Calculated|Net for|Actual)/.test(l)?'b':''}"><td>${l}</td><td class="n ${l=='Reconciliation status'?(g.recon=='match'?'ok':g.recon=='mismatch'?'bad':''):''}">${typeof v=='number'?pv(v):esc(v)}</td></tr>`).join('')}</table></div>`).join('');
+ const f=document.createElement('iframe');f.style.cssText='position:fixed;width:0;height:0;border:0;right:0;bottom:0';document.body.appendChild(f);
+ const d=f.contentDocument;d.open();d.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(fname(G))}</title><style>${css}</style></head><body>${html}</body></html>`);d.close();
+ setTimeout(()=>{try{f.contentWindow.focus();f.contentWindow.print()}catch(e){toast('Printing is blocked here. Use PDF instead.')}setTimeout(()=>f.remove(),60000)},250)}
+
+/* ---------- events ---------- */
+$('#calBtn').onclick=e=>{e.stopPropagation();togglePop()};
+$('#pop').onclick=e=>{e.stopPropagation();const r=e.target.dataset?.r;if(r){UI.range=r;togglePop(false);drawPop();render();return}
+ if(e.target.id=='capply'){const f=$('#cf').value,t=$('#ct').value;if(!f&&!t)return;UI.range='custom';UI.from=f;UI.to=t;togglePop(false);drawPop();render()}};
+document.addEventListener('click',()=>{if(!$('#pop').hidden)togglePop(false)});
+document.addEventListener('keydown',e=>{if(e.key=='Escape'&&!$('#pop').hidden)togglePop(false)});
+$('#refresh').onclick=e=>{if(UI.demo){toast('Demo Mode: sample data does not change');return render()}sync(e.shiftKey)};
+async function setDemo(on){if(!LIVE)on=true;if(UI.demo==on)return;
+ if(on){UI.liveRange=[UI.range,UI.from,UI.to];UI.range='all';UI.open.add('demo-1112')}else if(UI.liveRange){[UI.range,UI.from,UI.to]=UI.liveRange}
+ UI.demo=on;if(!on)UI.open.clear();UI.sel.clear();UI.osel.clear();UI.dopen.clear();UI.f='';await loadBank();drawPop();render()}
+$('#demoBtn').onclick=()=>setDemo(!UI.demo);
+let tmr;$('#view').addEventListener('input',e=>{if(e.target.id!='q')return;UI.q=e.target.value;clearTimeout(tmr);tmr=setTimeout(render,200)});
+$('#view').addEventListener('click',async e=>{const t=e.target.closest('button,input')||e.target,ds=t.dataset||{};const byId=id=>VIS.find(g=>g.id==id);
+ if(ds.rep){UI.rep=ds.rep;return render()}
+ if(t.id=='goDemo')return setDemo(true);
+ if(t.id=='dayCsv')return dayCSV();
+ if(ds.bank){const s=bankSet();s.has(ds.bank)?s.delete(ds.bank):s.add(ds.bank);await saveBank();toast(s.has(ds.bank)?'Marked as confirmed in bank statement':'Bank statement confirmation removed');return render()}
+ if(ds.oall){const g=byId(ds.oall);if(g)g.rows.forEach(r=>t.checked?UI.osel.add(okey(g,r)):UI.osel.delete(okey(g,r)));return render()}
+ if(ds.ock!=null){t.checked?UI.osel.add(ds.ock):UI.osel.delete(ds.ock);return render()}
+ if(ds.oclr){const g=byId(ds.oclr);if(g)g.rows.forEach(r=>UI.osel.delete(okey(g,r)));return render()}
+ if(ds.orc||ds.orp){const x=orderPart(ds.orc||ds.orp);if(!x)return;return ds.orc?dlCSV([x]):dlPDF([x])}
+ if(ds.osc||ds.osp){const x=selPart(ds.osc||ds.osp);if(!x||!x.rows.length)return toast('No lines selected');return ds.osc?dlCSV([x]):dlPDF([x])}
+ if(ds.f!=null&&t.closest('.stat,.chip')){UI.f=UI.f==ds.f?'':ds.f;return render()}
+ if(t.id=='all'){VIS.forEach(g=>t.checked?UI.sel.add(g.id):UI.sel.delete(g.id));return render()}
+ if(ds.ck!=null){t.checked?UI.sel.add(ds.ck):UI.sel.delete(ds.ck);return render()}
+ if(t.id=='dclr'){UI.sel.clear();return render()}
+ if(ds.c)return dlCSV([byId(ds.c)].filter(Boolean));if(ds.pdf)return dlPDF([byId(ds.pdf)].filter(Boolean));if(ds.prt)return printReport([byId(ds.prt)].filter(Boolean));
+ if(t.id=='dcsv')return dlCSV(pick());if(t.id=='dpdf')return dlPDF(pick());if(t.id=='dprt')return printReport(pick());
+ const dr=e.target.closest('tr.p[data-day]');if(dr){const k=dr.dataset.day;UI.dopen.has(k)?UI.dopen.delete(k):UI.dopen.add(k);return render()}
+ const tr=e.target.closest('tr.p[data-k]');if(tr){const k=tr.dataset.k;UI.open.has(k)?UI.open.delete(k):UI.open.add(k);render()}});
+setInterval(()=>{if(LIVE&&document.visibilityState=='visible'&&!syncing)sync()},5*60*1000);
+document.addEventListener('visibilitychange',()=>{if(LIVE&&document.visibilityState=='visible'&&D.lastSync&&Date.now()-Date.parse(D.lastSync)>2*60*1000)sync()});
+
+/* ---------- Demo Mode data: the client's original sample report (Nov 12, 2026) ---------- */
+/* Kept in DM only. Never mixed with real Shopify data. */
+function buildDemo(){const T=(d,h)=>`${d}T${pad(h)}:00:00Z`;
+ const C=[ // order, customer, demo customer ID, company, card, last4, gross, fee, order date
+  ['#8771','Larry Masters','7001001','','visa','',4450.00,138.25,'2026-11-10',15],
+  ['#8770','Keith Boyd','7001002','','mastercard','',478.44,12.26,'2026-11-10',13],
+  ['#8769','Colin Lasch','7001003','','american_express','',3337.88,103.77,'2026-11-10',11],
+  ['#8768','Jerry Hill','7001004','','visa','',3250.00,81.55,'2026-11-09',16],
+  ['#8767','Charles Hewitt','7001005','','visa','',285.32,9.14,'2026-11-09',10]];
+ C.forEach(([name,cust,cid,co,card,l4,gross,fee,d,h])=>{const id='D'+nk(name);
+  DM.orders.set(id,{id,name,created:T(d,h),cancelled:false,total:gross,gateway:'shopify_payments',card,custId:cid,customer:cust,email:'',company:co,method:'Credit / debit card',last4:l4,wallet:'',txs:[{id:'s'+id,kind:'sale',date:T(d,h),amount:gross,gateway:'shopify_payments'}]});
+  DM.txns.set('t'+id,{id:'t'+id,date:T(d,h),type:'charge',amount:gross,fee,net:r2(gross-fee),orderName:name,payoutId:'demo-1112'})});
+ DM.txns.set('tax1112',{id:'tax1112',date:T('2026-11-10',18),type:'marketplace_facilitator_tax',amount:-238.00,fee:0,net:-238.00,orderName:'',payoutId:'demo-1112'});
+ DM.payouts.set('demo-1112',{id:'demo-1112',num:'DEMO-1',date:T('2026-11-12',12),status:'paid',net:11218.67});
+ // Example A: a refund paid back out of a later payout
+ DM.orders.get('D8770').txs.push({id:'rD8770',kind:'refund',date:T('2026-11-12',9),amount:50,gateway:'shopify_payments'});
+ DM.txns.set('rf8770',{id:'rf8770',date:T('2026-11-12',9),type:'refund',amount:-50.00,fee:0,net:-50.00,orderName:'#8770',payoutId:'demo-1113'});
+ DM.payouts.set('demo-1113',{id:'demo-1113',num:'DEMO-2',date:T('2026-11-13',12),status:'paid',net:-50.00});
+ // Example B: a payout whose amount does not match its transactions (shows how a difference looks)
+ DM.orders.set('D8772',{id:'D8772',name:'#8772',created:T('2026-11-12',14),cancelled:false,total:1200,gateway:'shopify_payments',card:'mastercard',custId:'7001006',customer:'Example Customer B',email:'',company:'Example Company LLC',method:'Credit / debit card',last4:'',wallet:'',txs:[{id:'sD8772',kind:'sale',date:T('2026-11-12',14),amount:1200,gateway:'shopify_payments'}]});
+ DM.txns.set('tD8772',{id:'tD8772',date:T('2026-11-12',14),type:'charge',amount:1200.00,fee:35.10,net:1164.90,orderName:'#8772',payoutId:'demo-1114'});
+ DM.payouts.set('demo-1114',{id:'demo-1114',num:'DEMO-3',date:T('2026-11-14',12),status:'paid',net:1152.40});
+ // Example C: a payment not yet in any Shopify payout (Not Verified)
+ DM.orders.set('D8773',{id:'D8773',name:'#8773',created:T('2026-11-14',15),cancelled:false,total:640,gateway:'shopify_payments',card:'visa',custId:'7001007',customer:'Example Customer C',email:'',company:'',method:'Credit / debit card',last4:'',wallet:'',txs:[{id:'sD8773',kind:'sale',date:T('2026-11-14',15),amount:640,gateway:'shopify_payments'}]});
+ DM.txns.set('tD8773',{id:'tD8773',date:T('2026-11-14',15),type:'charge',amount:640.00,fee:18.86,net:621.14,orderName:'#8773',payoutId:''});
+ DM.shopName='Demo Store';DM.lastSync=new Date().toISOString()}
+
+/* ---------- start ---------- */
+buildDemo();if(UI.demo){UI.range='all';UI.open.add('demo-1112')}drawPop();
+(async()=>{await loadBank();if(!LIVE){render();return}
+ D.shop=window.shopify?.config?.shop||new URLSearchParams(location.search).get('shop')||'';
+ if(await load()){render()}else render();
+ sync()})();
+}
+</script>
+</body></html>
